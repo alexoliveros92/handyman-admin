@@ -48,6 +48,9 @@ export default function PayoutsPage() {
   const [error, setError]     = useState(null);
   const [marking, setMarking] = useState(null); // handymanId currently being submitted
   const [message, setMessage] = useState(null);
+  // Mark-paid errors are shown inside the technician's card (the top banner
+  // is off-screen when the card is further down the page).
+  const [cardError, setCardError] = useState(null); // { handymanId, text }
 
   useEffect(() => {
     setLoading(true);
@@ -104,6 +107,7 @@ export default function PayoutsPage() {
 
     setMarking(handymanId);
     setMessage(null);
+    setCardError(null);
     try {
       await markPayoutsPaid(handymanId, bookingIds, reference);
 
@@ -137,9 +141,12 @@ export default function PayoutsPage() {
       });
 
       setMessage(`Marked ${bookingIds.length} booking${bookingIds.length === 1 ? '' : 's'} as paid (reference ${reference}).`);
+      // The card may have disappeared (nothing left to pay), so bring the
+      // success banner into view.
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       if (err.status === 401) logout();
-      else setMessage(`Error: ${err.message}`);
+      else setCardError({ handymanId, text: err.message || 'Could not mark as paid.' });
     } finally {
       setMarking(null);
     }
@@ -215,8 +222,11 @@ export default function PayoutsPage() {
                   payout={payout}
                   selectedIds={selected[payout.handymanId] || new Set()}
                   reference={references[payout.handymanId] || ''}
-                  onReferenceChange={(value) =>
-                    setReferences((prev) => ({ ...prev, [payout.handymanId]: value }))}
+                  onReferenceChange={(value) => {
+                    setReferences((prev) => ({ ...prev, [payout.handymanId]: value }));
+                    if (cardError?.handymanId === payout.handymanId) setCardError(null);
+                  }}
+                  error={cardError?.handymanId === payout.handymanId ? cardError.text : null}
                   onToggleBooking={toggleBooking}
                   onToggleSelectAll={toggleSelectAll}
                   onMarkPaid={handleMarkPaid}
@@ -293,7 +303,7 @@ function EmptyState({ message }) {
 // and a checklist of bookings to select before marking paid.
 
 function PayoutGroupCard({
-  payout, selectedIds, reference, onReferenceChange,
+  payout, selectedIds, reference, onReferenceChange, error,
   onToggleBooking, onToggleSelectAll, onMarkPaid, marking,
 }) {
   const { handymanId, handymanName, bankDetails, totalOwed, bookingCount, bookings } = payout;
@@ -377,6 +387,13 @@ function PayoutGroupCard({
           ))}
         </div>
       </div>
+
+      {/* Mark-paid error for this technician */}
+      {error && (
+        <div role="alert" className="mt-4 rounded-lg p-3 text-sm font-medium bg-red-50 border border-red-200 text-red-700">
+          {error}
+        </div>
+      )}
 
       {/* Transfer reference (required) + Mark as paid */}
       <div className="flex items-end justify-between gap-3 flex-wrap mt-4">
