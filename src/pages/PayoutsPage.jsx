@@ -21,6 +21,12 @@ const ACCOUNT_TYPE_LABELS = {
   ahorro:    'Ahorro (savings)',
 };
 
+// Same rule as the backend and mark_payouts_paid() (migration 018).
+const isValidReference = (value) => {
+  const length = (value || '').trim().length;
+  return length >= 4 && length <= 40;
+};
+
 const formatDate = (iso) => {
   if (!iso) return '—';
   return new Date(iso).toLocaleDateString('en-IE', {
@@ -36,6 +42,7 @@ export default function PayoutsPage() {
   const [payouts, setPayouts] = useState([]);
   const [history, setHistory] = useState([]);
   const [selected, setSelected] = useState({}); // { [handymanId]: Set<bookingId> }
+  const [references, setReferences] = useState({}); // { [handymanId]: transfer reference typed }
 
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState(null);
@@ -81,12 +88,24 @@ export default function PayoutsPage() {
   // ── Mark as paid ──────────────────────────────────────────────────────────
   const handleMarkPaid = async (handymanId) => {
     const bookingIds = Array.from(selected[handymanId] || []);
-    if (bookingIds.length === 0 || marking) return;
+    const reference = (references[handymanId] || '').trim();
+    if (bookingIds.length === 0 || !isValidReference(reference) || marking) return;
+
+    const payout = payouts.find((p) => p.handymanId === handymanId);
+    const amount = (payout?.bookings || [])
+      .filter((b) => bookingIds.includes(b.id))
+      .reduce((sum, b) => sum + parseFloat(b.subtotal), 0);
+
+    if (!window.confirm(
+      `Mark ${bookingIds.length} booking${bookingIds.length === 1 ? '' : 's'} as paid to ${payout?.handymanName || 'this handyman'}?\n\n` +
+      `Amount: ${formatPrice(amount)}\nTransfer reference: ${reference}\n\n` +
+      'Only confirm once the bank transfer has been sent. The technician gets a push notification.'
+    )) return;
 
     setMarking(handymanId);
     setMessage(null);
     try {
-      await markPayoutsPaid(handymanId, bookingIds);
+      await markPayoutsPaid(handymanId, bookingIds, reference);
 
       // Remove the now-paid bookings locally; drop the handyman group
       // entirely once nothing pending remains for them.
@@ -111,10 +130,16 @@ export default function PayoutsPage() {
         delete next[handymanId];
         return next;
       });
+      setReferences((prev) => {
+        const next = { ...prev };
+        delete next[handymanId];
+        return next;
+      });
 
-      setMessage(`Marked ${bookingIds.length} booking${bookingIds.length === 1 ? '' : 's'} as paid.`);
+      setMessage(`Marked ${bookingIds.length} booking${bookingIds.length === 1 ? '' : 's'} as paid (reference ${reference}).`);
     } catch (err) {
-      setMessage(`Error: ${err.message}`);
+      if (err.status === 401) logout();
+      else setMessage(`Error: ${err.message}`);
     } finally {
       setMarking(null);
     }
@@ -189,6 +214,9 @@ export default function PayoutsPage() {
                   key={payout.handymanId}
                   payout={payout}
                   selectedIds={selected[payout.handymanId] || new Set()}
+                  reference={references[payout.handymanId] || ''}
+                  onReferenceChange={(value) =>
+                    setReferences((prev) => ({ ...prev, [payout.handymanId]: value }))}
                   onToggleBooking={toggleBooking}
                   onToggleSelectAll={toggleSelectAll}
                   onMarkPaid={handleMarkPaid}
@@ -211,6 +239,7 @@ export default function PayoutsPage() {
                     <th className="px-5 py-3">Handyman</th>
                     <th className="px-5 py-3">Amount</th>
                     <th className="px-5 py-3">Paid on</th>
+                    <th className="px-5 py-3">Reference</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -221,6 +250,9 @@ export default function PayoutsPage() {
                       </td>
                       <td className="px-5 py-3.5 text-gray-700">{formatPrice(booking.subtotal)}</td>
                       <td className="px-5 py-3.5 text-gray-500">{formatDate(booking.payout_sent_at)}</td>
+                      <td className="px-5 py-3.5 text-gray-700 font-mono text-xs">
+                        {normalizeTransfer(booking.transfer)?.reference || '—'}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -232,6 +264,12 @@ export default function PayoutsPage() {
       </div>
     </Layout>
   );
+}
+
+// PostgREST may return the many-to-one embed as an object or a one-element array.
+function normalizeTransfer(transfer) {
+  if (Array.isArray(transfer)) return transfer[0] || null;
+  return transfer || null;
 }
 
 // ── EmptyState sub-component ────────────────────────────────────────────────
@@ -254,11 +292,16 @@ function EmptyState({ message }) {
 // One handyman's pending payout: totals, bank details for the transfer,
 // and a checklist of bookings to select before marking paid.
 
-function PayoutGroupCard({ payout, selectedIds, onToggleBooking, onToggleSelectAll, onMarkPaid, marking }) {
+function PayoutGroupCard({
+  payout, selectedIds, reference, onReferenceChange,
+  onToggleBooking, onToggleSelectAll, onMarkPaid, marking,
+}) {
   const { handymanId, handymanName, bankDetails, totalOwed, bookingCount, bookings } = payout;
   const bookingIds = bookings.map((b) => b.id);
   const allSelected = bookingIds.length > 0 && bookingIds.every((id) => selectedIds.has(id));
   const hasSelection = selectedIds.size > 0;
+  const referenceOk = isValidReference(reference);
+  const inputId = `transfer-ref-${handymanId}`;
 
   return (
     <div className="bg-white border border-gray-200 rounded-2xl p-6">
@@ -335,11 +378,35 @@ function PayoutGroupCard({ payout, selectedIds, onToggleBooking, onToggleSelectA
         </div>
       </div>
 
-      {/* Mark as paid */}
-      <div className="flex justify-end mt-4">
+      {/* Transfer reference (required) + Mark as paid */}
+      <div className="flex items-end justify-between gap-3 flex-wrap mt-4">
+        <div className="flex-1 min-w-[220px]">
+          <label htmlFor={inputId} className="block text-xs font-medium text-gray-500 mb-1">
+            Transfer reference / receipt no. <span className="text-red-500">*</span>
+          </label>
+          <input
+            id={inputId}
+            type="text"
+            value={reference}
+            maxLength={40}
+            autoComplete="off"
+            disabled={marking}
+            onChange={(e) => onReferenceChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && hasSelection && referenceOk && !marking) onMarkPaid(handymanId);
+            }}
+            placeholder="From the bank transfer receipt"
+            className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg
+                       focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+          />
+          <p className="text-xs text-gray-400 mt-1">
+            Required, 4–40 characters. Admin-only — never shown to the technician.
+          </p>
+        </div>
         <button
           onClick={() => onMarkPaid(handymanId)}
-          disabled={!hasSelection || marking}
+          disabled={!hasSelection || !referenceOk || marking}
+          title={!referenceOk ? 'Enter the transfer reference first' : undefined}
           className="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white text-sm font-semibold
                      rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
         >

@@ -122,12 +122,15 @@ export const fetchPendingPayouts = () =>
 
 /**
  * Mark specific bookings as paid for a handyman, once the manual bank
- * transfer has actually been sent outside the app.
+ * transfer has actually been sent outside the app. The bank transfer
+ * reference / receipt number is required (migration 018, admin-only).
+ * Errors come back as error.code (REFERENCE_ALREADY_USED, BOOKINGS_NOT_PAYABLE, …).
  * @param {string} handymanId
  * @param {string[]} bookingIds
+ * @param {string} reference
  */
-export const markPayoutsPaid = (handymanId, bookingIds) =>
-  request('POST', `/admin/payouts/${handymanId}/mark-paid`, { bookingIds });
+export const markPayoutsPaid = (handymanId, bookingIds, reference) =>
+  request('POST', `/admin/payouts/${handymanId}/mark-paid`, { bookingIds, reference });
 
 /**
  * Fetch already-paid bookings (most recent first) for the founder's
