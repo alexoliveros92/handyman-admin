@@ -9,9 +9,12 @@
 // Two tabs: "Pending" (what's currently owed, grouped by handyman, with
 // bank details alongside so the transfer can be sent without a second
 // lookup) and "History" (already-paid bookings, for record-keeping).
+// Each booking links to the technician's completion report (migration 020:
+// description + photos) so the work can be checked before paying.
 
 import { useEffect, useState } from 'react';
 import Layout from '../components/Layout.jsx';
+import CompletionReportModal from '../components/CompletionReportModal.jsx';
 import { fetchPendingPayouts, markPayoutsPaid, fetchPayoutHistory } from '../services/api.js';
 import { formatPrice } from '../utils/formatters.js';
 import { useAdminAuth } from '../context/AuthContext.jsx';
@@ -51,6 +54,7 @@ export default function PayoutsPage() {
   // Mark-paid errors are shown inside the technician's card (the top banner
   // is off-screen when the card is further down the page).
   const [cardError, setCardError] = useState(null); // { handymanId, text }
+  const [reportFor, setReportFor] = useState(null); // { bookingId, handymanName } whose report is open
 
   useEffect(() => {
     setLoading(true);
@@ -230,6 +234,7 @@ export default function PayoutsPage() {
                   onToggleBooking={toggleBooking}
                   onToggleSelectAll={toggleSelectAll}
                   onMarkPaid={handleMarkPaid}
+                  onViewReport={(bookingId) => setReportFor({ bookingId, handymanName: payout.handymanName })}
                   marking={marking === payout.handymanId}
                 />
               ))}
@@ -250,6 +255,7 @@ export default function PayoutsPage() {
                     <th className="px-5 py-3">Amount</th>
                     <th className="px-5 py-3">Paid on</th>
                     <th className="px-5 py-3">Reference</th>
+                    <th className="px-5 py-3">Evidence</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -263,6 +269,21 @@ export default function PayoutsPage() {
                       <td className="px-5 py-3.5 text-gray-700 font-mono text-xs">
                         {normalizeTransfer(booking.transfer)?.reference || '—'}
                       </td>
+                      <td className="px-5 py-3.5">
+                        {normalizeTransfer(booking.report) ? (
+                          <button
+                            onClick={() => setReportFor({
+                              bookingId: booking.id,
+                              handymanName: booking.handyman?.profile?.full_name,
+                            })}
+                            className="text-xs font-semibold text-primary-700 hover:text-primary-800 hover:underline"
+                          >
+                            View evidence
+                          </button>
+                        ) : (
+                          <span className="text-xs text-gray-400">No report</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -272,11 +293,20 @@ export default function PayoutsPage() {
         )}
 
       </div>
+
+      {reportFor && (
+        <CompletionReportModal
+          bookingId={reportFor.bookingId}
+          handymanName={reportFor.handymanName}
+          onClose={() => setReportFor(null)}
+          onUnauthorized={logout}
+        />
+      )}
     </Layout>
   );
 }
 
-// PostgREST may return the many-to-one embed as an object or a one-element array.
+// PostgREST may return an embed (transfer, report) as an object or a one-element array.
 function normalizeTransfer(transfer) {
   if (Array.isArray(transfer)) return transfer[0] || null;
   return transfer || null;
@@ -304,7 +334,7 @@ function EmptyState({ message }) {
 
 function PayoutGroupCard({
   payout, selectedIds, reference, onReferenceChange, error,
-  onToggleBooking, onToggleSelectAll, onMarkPaid, marking,
+  onToggleBooking, onToggleSelectAll, onMarkPaid, onViewReport, marking,
 }) {
   const { handymanId, handymanName, bankDetails, totalOwed, bookingCount, bookings } = payout;
   const bookingIds = bookings.map((b) => b.id);
@@ -382,7 +412,23 @@ function PayoutGroupCard({
                 className="w-4 h-4 rounded accent-primary-600"
               />
               <span className="flex-1 text-gray-500">Completed {formatDate(booking.completedAt)}</span>
-              <span className="font-medium text-gray-900">{formatPrice(booking.subtotal)}</span>
+              {booking.hasReport ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    // Inside the row's <label>: don't toggle the checkbox.
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onViewReport(booking.id);
+                  }}
+                  className="text-xs font-semibold text-primary-700 hover:text-primary-800 hover:underline"
+                >
+                  View evidence
+                </button>
+              ) : (
+                <span className="text-xs text-gray-400">No report</span>
+              )}
+              <span className="font-medium text-gray-900 w-24 text-right">{formatPrice(booking.subtotal)}</span>
             </label>
           ))}
         </div>

@@ -139,6 +139,14 @@ export const markPayoutsPaid = (handymanId, bookingIds, reference) =>
 export const fetchPayoutHistory = () =>
   request('GET', '/admin/payouts/history');
 
+/**
+ * The completion evidence report of one booking (migration 020): description
+ * and 1-hour signed photo URLs. 404 (error.code NO_REPORT) when there is none.
+ * @param {string} bookingId
+ */
+export const fetchCompletionReport = (bookingId) =>
+  request('GET', `/admin/payouts/bookings/${bookingId}/report`);
+
 // ── Admin job type request operations ───────────────────────────────────────
 // Handyman-proposed job types (submitted from MyJobPricesScreen) that aren't
 // in the fixed menu yet, awaiting admin review.
