@@ -11,11 +11,15 @@
 // lookup) and "History" (already-paid bookings, for record-keeping).
 // Each booking links to the technician's completion report (migration 020:
 // description + photos) so the work can be checked before paying.
+// A charged late-cancellation fee (migration 023) is listed too, for the
+// technician's share (Q42.50); it has no report.
 
 import { useEffect, useState } from 'react';
 import Layout from '../components/Layout.jsx';
 import CompletionReportModal from '../components/CompletionReportModal.jsx';
-import { fetchPendingPayouts, markPayoutsPaid, fetchPayoutHistory } from '../services/api.js';
+import {
+  fetchPendingPayouts, markPayoutsPaid, fetchPayoutHistory, fetchFailedCancellationFees,
+} from '../services/api.js';
 import { formatPrice } from '../utils/formatters.js';
 import { useAdminAuth } from '../context/AuthContext.jsx';
 
@@ -40,10 +44,11 @@ const formatDate = (iso) => {
 export default function PayoutsPage() {
   const { logout } = useAdminAuth();
 
-  const [tab, setTab] = useState('pending'); // 'pending' | 'history'
+  const [tab, setTab] = useState('pending'); // 'pending' | 'history' | 'fees'
 
   const [payouts, setPayouts] = useState([]);
   const [history, setHistory] = useState([]);
+  const [fees, setFees] = useState([]); // 023: late-cancellation fees not charged
   const [selected, setSelected] = useState({}); // { [handymanId]: Set<bookingId> }
   const [references, setReferences] = useState({}); // { [handymanId]: transfer reference typed }
 
@@ -63,7 +68,9 @@ export default function PayoutsPage() {
 
     const request = tab === 'pending'
       ? fetchPendingPayouts().then(({ payouts: data }) => setPayouts(data || []))
-      : fetchPayoutHistory().then(({ history: data }) => setHistory(data || []));
+      : tab === 'history'
+        ? fetchPayoutHistory().then(({ history: data }) => setHistory(data || []))
+        : fetchFailedCancellationFees().then(({ fees: data }) => setFees(data || []));
 
     request
       .catch((err) => {
@@ -173,6 +180,7 @@ export default function PayoutsPage() {
           {[
             { key: 'pending', label: 'Pending' },
             { key: 'history', label: 'History' },
+            { key: 'fees',    label: 'Failed fees' },
           ].map(({ key, label }) => (
             <button
               key={key}
@@ -270,7 +278,9 @@ export default function PayoutsPage() {
                         {normalizeTransfer(booking.transfer)?.reference || '—'}
                       </td>
                       <td className="px-5 py-3.5">
-                        {normalizeTransfer(booking.report) ? (
+                        {booking.kind === 'cancellation_fee' ? (
+                          <span className="text-xs text-gray-500">Late cancellation fee</span>
+                        ) : normalizeTransfer(booking.report) ? (
                           <button
                             onClick={() => setReportFor({
                               bookingId: booking.id,
@@ -286,6 +296,58 @@ export default function PayoutsPage() {
                       </td>
                     </tr>
                   ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
+
+        {/* Failed late-cancellation fees (023) */}
+        {!loading && !error && tab === 'fees' && (
+          fees.length === 0 ? (
+            <EmptyState message="No failed cancellation fees. Every late-cancellation fee was charged." />
+          ) : (
+            <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
+              <p className="px-5 py-3 text-xs text-gray-500 bg-gray-50 border-b border-gray-200">
+                The Q50 fee could not be charged to the customer's card. The booking is cancelled and the
+                technician is not paid for these. Follow up with the customer by hand. Before charging again,
+                check Recurrente for a payment named "Cargo por cancelación #&lt;booking&gt;".
+              </p>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-gray-50 border-b border-gray-200 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                    <th className="px-5 py-3">Customer</th>
+                    <th className="px-5 py-3">Technician</th>
+                    <th className="px-5 py-3">Cancelled</th>
+                    <th className="px-5 py-3">Booking</th>
+                    <th className="px-5 py-3">Status / reason</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {fees.map((fee) => {
+                    const customer = normalizeTransfer(fee.customer);
+                    const technician = normalizeTransfer(fee.handyman);
+                    const failed = fee.cancellation_fee_status === 'failed';
+                    return (
+                      <tr key={fee.id}>
+                        <td className="px-5 py-3.5 text-gray-900">
+                          <p className="font-medium">{customer?.full_name || 'Unknown'}</p>
+                          <p className="text-xs text-gray-500">{customer?.phone || 'No phone'}</p>
+                        </td>
+                        <td className="px-5 py-3.5 text-gray-700">{technician?.profile?.full_name || 'Unknown'}</td>
+                        <td className="px-5 py-3.5 text-gray-500">{formatDate(fee.cancelled_at)}</td>
+                        <td className="px-5 py-3.5 text-gray-700 font-mono text-xs">
+                          #{fee.id.substring(0, 8).toUpperCase()}
+                        </td>
+                        <td className="px-5 py-3.5 text-xs">
+                          <p className={`font-semibold ${failed ? 'text-red-700' : 'text-amber-700'}`}>
+                            {failed ? 'Failed' : 'Still processing'} · {formatPrice(fee.cancellation_fee)}
+                          </p>
+                          <p className="text-gray-500">{fee.cancellation_fee_failure_reason || '—'}</p>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -411,8 +473,16 @@ function PayoutGroupCard({
                 onChange={() => onToggleBooking(handymanId, booking.id)}
                 className="w-4 h-4 rounded accent-primary-600"
               />
-              <span className="flex-1 text-gray-500">Completed {formatDate(booking.completedAt)}</span>
-              {booking.hasReport ? (
+              {booking.kind === 'cancellation_fee' ? (
+                // 023: the technician's share (85%) of a Q50 late-cancellation fee.
+                <span className="flex-1 text-gray-500">
+                  Late cancellation {formatDate(booking.completedAt)}
+                  <span className="ml-2 text-xs text-gray-400">(fee share, no job done)</span>
+                </span>
+              ) : (
+                <span className="flex-1 text-gray-500">Completed {formatDate(booking.completedAt)}</span>
+              )}
+              {booking.kind === 'cancellation_fee' ? null : booking.hasReport ? (
                 <button
                   type="button"
                   onClick={(e) => {

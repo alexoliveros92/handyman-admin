@@ -140,6 +140,14 @@ export const fetchPayoutHistory = () =>
   request('GET', '/admin/payouts/history');
 
 /**
+ * Late-cancellation fees (migration 023) that were not charged ('failed') or
+ * are still being charged ('pending'). The bookings are cancelled; the
+ * founder follows these up by hand.
+ */
+export const fetchFailedCancellationFees = () =>
+  request('GET', '/admin/payouts/failed-fees');
+
+/**
  * The completion evidence report of one booking (migration 020): description
  * and 1-hour signed photo URLs. 404 (error.code NO_REPORT) when there is none.
  * @param {string} bookingId
