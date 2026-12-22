@@ -110,6 +110,26 @@ export default function PayoutsPage() {
       .filter((b) => bookingIds.includes(b.id))
       .reduce((sum, b) => sum + parseFloat(b.subtotal), 0);
 
+    // Complaints policy: warn (never block) before paying a job whose 7-day
+    // complaint window is still open or that has an unresolved complaint.
+    const selectedRows = (payout?.bookings || []).filter((b) => bookingIds.includes(b.id));
+    const openWindow = selectedRows.filter((b) => b.complaint?.state === 'window_open').length;
+    const activeComplaints = selectedRows.filter((b) => b.complaint?.state === 'active').length;
+    if (openWindow > 0 || activeComplaints > 0) {
+      const lines = [];
+      if (activeComplaints > 0) {
+        lines.push(`• ${activeComplaints} with an ACTIVE complaint (Queja activa, not resolved yet)`);
+      }
+      if (openWindow > 0) {
+        lines.push(`• ${openWindow} still inside the 7-day complaint window (En plazo de queja)`);
+      }
+      if (!window.confirm(
+        `Warning: of the selected bookings,\n${lines.join('\n')}\n\n` +
+        'The complaints policy lets YoArreglo hold the payout until the 7 days pass and any complaint is resolved. ' +
+        'Pay anyway?'
+      )) return;
+    }
+
     if (!window.confirm(
       `Mark ${bookingIds.length} booking${bookingIds.length === 1 ? '' : 's'} as paid to ${payout?.handymanName || 'this handyman'}?\n\n` +
       `Amount: ${formatPrice(amount)}\nTransfer reference: ${reference}\n\n` +
@@ -390,6 +410,39 @@ function EmptyState({ message }) {
   );
 }
 
+// ── ComplaintBadge sub-component ────────────────────────────────────────────
+// Complaints policy state of a completed job (backend: complaint.state):
+//   window_open → the customer can still report (7 days after completion)
+//   active      → a complaint was filed and has no resolution yet
+//   resolved    → complaint_resolution was filled in (shown on hover + inline)
+
+const COMPLAINT_BADGES = {
+  window_open: { label: 'En plazo de queja', className: 'bg-amber-50 text-amber-700 border-amber-200' },
+  active:      { label: 'Queja activa',      className: 'bg-red-50 text-red-700 border-red-200' },
+  resolved:    { label: 'Queja resuelta',    className: 'bg-gray-50 text-gray-600 border-gray-200' },
+};
+
+function ComplaintBadge({ complaint }) {
+  const badge = complaint?.state && COMPLAINT_BADGES[complaint.state];
+  if (!badge) return null;
+
+  const title = complaint.state === 'window_open' && complaint.windowEndsAt
+    ? `The customer can report until ${new Date(complaint.windowEndsAt).toLocaleString()}`
+    : complaint.state === 'resolved' ? complaint.resolution || '' : 'Not resolved yet';
+
+  return (
+    <span
+      title={title}
+      className={`ml-2 inline-flex items-center px-2 py-0.5 rounded-full border text-xs font-medium ${badge.className}`}
+    >
+      {badge.label}
+      {complaint.state === 'resolved' && complaint.resolution && (
+        <span className="ml-1 font-normal truncate max-w-[220px]">: {complaint.resolution}</span>
+      )}
+    </span>
+  );
+}
+
 // ── PayoutGroupCard sub-component ───────────────────────────────────────────
 // One handyman's pending payout: totals, bank details for the transfer,
 // and a checklist of bookings to select before marking paid.
@@ -480,7 +533,10 @@ function PayoutGroupCard({
                   <span className="ml-2 text-xs text-gray-400">(fee share, no job done)</span>
                 </span>
               ) : (
-                <span className="flex-1 text-gray-500">Completed {formatDate(booking.completedAt)}</span>
+                <span className="flex-1 text-gray-500">
+                  Completed {formatDate(booking.completedAt)}
+                  <ComplaintBadge complaint={booking.complaint} />
+                </span>
               )}
               {booking.kind === 'cancellation_fee' ? null : booking.hasReport ? (
                 <button
