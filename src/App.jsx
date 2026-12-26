@@ -11,6 +11,7 @@ import HandymanDetailPage from './pages/HandymanDetailPage.jsx';
 import PayoutsPage from './pages/PayoutsPage.jsx';
 import JobTypeRequestsPage from './pages/JobTypeRequestsPage.jsx';
 import TechnicianLeadsPage from './pages/TechnicianLeadsPage.jsx';
+import CustomerLeadsPage from './pages/CustomerLeadsPage.jsx';
 
 // Wraps any route that requires an admin secret.
 // If no secret is stored, redirect to /login — preserving the intended
@@ -65,6 +66,14 @@ export default function App() {
         element={
           <ProtectedRoute>
             <TechnicianLeadsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/customer-leads"
+        element={
+          <ProtectedRoute>
+            <CustomerLeadsPage />
           </ProtectedRoute>
         }
       />

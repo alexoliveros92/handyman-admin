@@ -200,6 +200,12 @@ export const rejectJobTypeRequest = (id, reason) =>
  */
 export const fetchTechnicianLeads = () => request('GET', '/admin/technician-leads');
 
+/**
+ * People who asked on yoarreglo.app to be told when the app is available,
+ * newest first. Resolves { leads, total }; leads holds at most 1000.
+ */
+export const fetchCustomerLeads = () => request('GET', '/admin/customer-leads');
+
 // ── Admin extra-category operations (item B) ────────────────────────────────
 // A handyman declares extra categories in the app's Mis Precios. Revoking one
 // switches off their prices in it (bookings are untouched); reinstating lets
