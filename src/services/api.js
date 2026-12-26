@@ -192,6 +192,14 @@ export const approveJobTypeRequest = (id, finalName, finalDescription, categoryI
 export const rejectJobTypeRequest = (id, reason) =>
   request('POST', `/admin/job-type-requests/${id}/reject`, { reason: reason || '' });
 
+// ── Website interest list ───────────────────────────────────────────────────
+
+/**
+ * Technicians who filled in the form on yoarreglo.app/tecnicos, newest first.
+ * They have no account yet. Resolves { leads, total }; leads holds at most 1000.
+ */
+export const fetchTechnicianLeads = () => request('GET', '/admin/technician-leads');
+
 // ── Admin extra-category operations (item B) ────────────────────────────────
 // A handyman declares extra categories in the app's Mis Precios. Revoking one
 // switches off their prices in it (bookings are untouched); reinstating lets
