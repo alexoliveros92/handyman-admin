@@ -1,7 +1,7 @@
 // src/components/CompletionReportModal.jsx
-// Completion evidence report (migration 020): the description and photos the
-// technician sent when completing the job, so the admin can check the work
-// before paying. Photos live in a private bucket; the backend returns signed
+// Job evidence: the initial "before" report (migration 030) and the completion
+// report (020), each a description + photos sent by the technician, so the
+// admin can check the work before paying. Photos live in a private bucket; the backend returns signed
 // URLs valid for 1 hour (reopen the modal to refresh them).
 
 import { useEffect, useState } from 'react';
@@ -14,15 +14,57 @@ const formatDateTime = (iso) => {
   });
 };
 
+function ReportSection({ title, report, emptyText }) {
+  return (
+    <section className="mb-6">
+      <div className="flex items-baseline justify-between gap-4 mb-2">
+        <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
+        {report && (
+          <span className="text-xs text-gray-500">
+            Sent {formatDateTime(report.createdAt)}
+            {report.updatedAt && report.updatedAt !== report.createdAt
+              ? ` · resent ${formatDateTime(report.updatedAt)}` : ''}
+          </span>
+        )}
+      </div>
+      {!report ? (
+        <p className="text-sm text-gray-400">{emptyText}</p>
+      ) : (
+        <>
+          <p className="text-sm text-gray-800 whitespace-pre-wrap bg-gray-50 border border-gray-100 rounded-xl p-4 mb-3">
+            {report.description}
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {report.photoUrls.map((url, i) => (
+              <a key={url} href={url} target="_blank" rel="noopener noreferrer" title="Open full size">
+                <img
+                  src={url}
+                  alt={`${title} photo ${i + 1}`}
+                  className="w-full aspect-square object-cover rounded-xl border border-gray-200 hover:opacity-90"
+                />
+              </a>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 export default function CompletionReportModal({ bookingId, handymanName, onClose, onUnauthorized }) {
   const [report, setReport] = useState(null);
+  const [initialReport, setInitialReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     let active = true;
     fetchCompletionReport(bookingId)
-      .then(({ report: data }) => { if (active) setReport(data); })
+      .then((data) => {
+        if (!active) return;
+        setInitialReport(data.initialReport ?? null);
+        setReport(data.report);
+      })
       .catch((err) => {
         if (!active) return;
         if (err.status === 401) onUnauthorized?.();
@@ -46,7 +88,7 @@ export default function CompletionReportModal({ bookingId, handymanName, onClose
       <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
         <div className="flex items-start justify-between gap-4 mb-4">
           <div>
-            <h2 className="text-lg font-semibold text-gray-900">Completion report</h2>
+            <h2 className="text-lg font-semibold text-gray-900">Job evidence</h2>
             <p className="text-sm text-gray-500 mt-0.5">
               {handymanName ? `${handymanName} · ` : ''}Booking #{bookingId.slice(0, 8).toUpperCase()}
             </p>
@@ -74,31 +116,10 @@ export default function CompletionReportModal({ bookingId, handymanName, onClose
 
         {!loading && report && (
           <>
-            <p className="text-xs font-medium text-gray-400 uppercase tracking-wider mb-1">Description</p>
-            <p className="text-sm text-gray-800 whitespace-pre-wrap bg-gray-50 border border-gray-100 rounded-xl p-4 mb-5">
-              {report.description}
-            </p>
-
-            <p className="text-xs font-medium text-gray-400 uppercase tracking-wider mb-2">
-              Photos ({report.photoUrls.length})
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4">
-              {report.photoUrls.map((url, i) => (
-                <a key={url} href={url} target="_blank" rel="noopener noreferrer" title="Open full size">
-                  <img
-                    src={url}
-                    alt={`Completion photo ${i + 1}`}
-                    className="w-full aspect-square object-cover rounded-xl border border-gray-200 hover:opacity-90"
-                  />
-                </a>
-              ))}
-            </div>
-
+            <ReportSection title="Before" report={initialReport} emptyText="No initial report (diagnostic visit, or a job from before initial reports existed)." />
+            <ReportSection title="After" report={report} />
             <p className="text-xs text-gray-400">
-              Sent {formatDateTime(report.createdAt)}
-              {report.updatedAt && report.updatedAt !== report.createdAt
-                ? ` · resent ${formatDateTime(report.updatedAt)}` : ''}
-              {' '}· Click a photo to open it full size. Links expire after 1 hour.
+              Times are when each report was sent. Click a photo to open it full size. Links expire after 1 hour.
             </p>
           </>
         )}
