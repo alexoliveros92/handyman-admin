@@ -34,7 +34,8 @@ import {
 import { formatHandymanRate, CATEGORY_LABELS, CROSS_CATEGORY_IDS } from '../utils/formatters.js';
 
 const DOCUMENT_TYPE_LABELS = {
-  national_id:             'National ID / Passport',
+  national_id:             'DPI (front)',
+  national_id_back:        'DPI (back)',
   cv:                      'CV',
   certificate:             'Certificate',
   other:                   'Other document',
