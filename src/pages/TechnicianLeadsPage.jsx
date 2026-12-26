@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import Layout from '../components/Layout.jsx';
+import MunicipioFilter from '../components/MunicipioFilter.jsx';
 import { fetchTechnicianLeads } from '../services/api.js';
 import { useAdminAuth } from '../context/AuthContext.jsx';
 import { CATEGORY_LABELS } from '../utils/formatters.js';
@@ -34,6 +35,7 @@ export default function TechnicianLeadsPage() {
   const [error, setError]     = useState(null);
   const [trade, setTrade]     = useState('all');
   const [search, setSearch]   = useState('');
+  const [municipio, setMunicipio] = useState(null); // null = all
 
   useEffect(() => {
     fetchTechnicianLeads()
@@ -49,8 +51,10 @@ export default function TechnicianLeadsPage() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const query = plain(search.trim());
-  const visible = leads.filter((lead) =>
-    (trade === 'all' || lead.trades.includes(trade)) &&
+  // The municipio counts follow the trade: "how many plumbers in Mixco".
+  const inTrade = trade === 'all' ? leads : leads.filter((lead) => lead.trades.includes(trade));
+  const visible = inTrade.filter((lead) =>
+    (municipio === null || lead.municipio === municipio) &&
     plain(`${lead.full_name} ${lead.municipio} ${lead.email} ${lead.phone}`).includes(query)
   );
 
@@ -63,7 +67,7 @@ export default function TechnicianLeadsPage() {
 
   return (
     <Layout>
-      <div className="max-w-6xl mx-auto px-6 py-8">
+      <div className="max-w-7xl mx-auto px-6 py-8">
 
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-gray-900">Técnicos interesados</h1>
@@ -97,7 +101,7 @@ export default function TechnicianLeadsPage() {
               {filters.map(({ id, label, count }) => (
                 <button
                   key={id}
-                  onClick={() => setTrade(id)}
+                  onClick={() => { setTrade(id); setMunicipio(null); }}
                   aria-pressed={trade === id}
                   className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
                     trade === id
@@ -124,50 +128,56 @@ export default function TechnicianLeadsPage() {
               </p>
             )}
 
-            <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-gray-50 text-xs text-gray-500 uppercase tracking-wider">
-                  <tr>
-                    {['Nombre', 'Contacto', 'Oficios', 'Municipio', 'Experiencia', 'Fecha'].map((title) => (
-                      <th key={title} className="px-4 py-3 font-semibold">{title}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {visible.map((lead) => (
-                    <tr key={lead.id} className="align-top">
-                      <td className="px-4 py-3 font-medium text-gray-900">{lead.full_name}</td>
-                      <td className="px-4 py-3">
-                        <a
-                          href={`https://wa.me/502${lead.phone}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-primary-700 hover:underline whitespace-nowrap"
-                        >
-                          WhatsApp {lead.phone.slice(0, 4)} {lead.phone.slice(4)}
-                        </a>
-                        <a href={`mailto:${lead.email}`} className="block text-gray-500 hover:underline">
-                          {lead.email}
-                        </a>
-                        {!lead.confirmation_sent_at && (
-                          <span className="text-xs text-amber-700">Sin correo de confirmación</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-gray-700">
-                        {lead.trades.map((id) => CATEGORY_LABELS[id] || id).join(', ')}
-                      </td>
-                      <td className="px-4 py-3 text-gray-700">{lead.municipio}</td>
-                      <td className="px-4 py-3 text-gray-700 whitespace-nowrap">
-                        {EXPERIENCE_LABELS[lead.experience] || lead.experience}
-                      </td>
-                      <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{formatDate(lead.created_at)}</td>
+            <div className="flex gap-6 items-start">
+              <div className="w-56 flex-shrink-0">
+                <MunicipioFilter leads={inTrade} value={municipio} onChange={setMunicipio} />
+              </div>
+
+              <div className="flex-1 min-w-0 bg-white border border-gray-200 rounded-xl overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-gray-50 text-xs text-gray-500 uppercase tracking-wider">
+                    <tr>
+                      {['Nombre', 'Contacto', 'Oficios', 'Municipio', 'Experiencia', 'Fecha'].map((title) => (
+                        <th key={title} className="px-4 py-3 font-semibold">{title}</th>
+                      ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-              {visible.length === 0 && (
-                <p className="text-center py-10 text-sm text-gray-500">Ningún técnico coincide con el filtro.</p>
-              )}
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {visible.map((lead) => (
+                      <tr key={lead.id} className="align-top">
+                        <td className="px-4 py-3 font-medium text-gray-900">{lead.full_name}</td>
+                        <td className="px-4 py-3">
+                          <a
+                            href={`https://wa.me/502${lead.phone}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-primary-700 hover:underline whitespace-nowrap"
+                          >
+                            WhatsApp {lead.phone.slice(0, 4)} {lead.phone.slice(4)}
+                          </a>
+                          <a href={`mailto:${lead.email}`} className="block text-gray-500 hover:underline">
+                            {lead.email}
+                          </a>
+                          {!lead.confirmation_sent_at && (
+                            <span className="text-xs text-amber-700">Sin correo de confirmación</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-gray-700">
+                          {lead.trades.map((id) => CATEGORY_LABELS[id] || id).join(', ')}
+                        </td>
+                        <td className="px-4 py-3 text-gray-700">{lead.municipio}</td>
+                        <td className="px-4 py-3 text-gray-700 whitespace-nowrap">
+                          {EXPERIENCE_LABELS[lead.experience] || lead.experience}
+                        </td>
+                        <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{formatDate(lead.created_at)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {visible.length === 0 && (
+                  <p className="text-center py-10 text-sm text-gray-500">Ningún técnico coincide con el filtro.</p>
+                )}
+              </div>
             </div>
           </>
         )}

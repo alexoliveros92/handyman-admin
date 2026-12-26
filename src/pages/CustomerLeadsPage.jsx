@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import Layout from '../components/Layout.jsx';
+import MunicipioFilter from '../components/MunicipioFilter.jsx';
 import { fetchCustomerLeads } from '../services/api.js';
 import { useAdminAuth } from '../context/AuthContext.jsx';
 
@@ -12,13 +13,6 @@ const formatDate = (iso) =>
   new Date(iso).toLocaleString('es-GT', {
     timeZone: 'America/Guatemala', dateStyle: 'medium', timeStyle: 'short',
   });
-
-// [[municipio, count], …], most requested first.
-const countByMunicipio = (leads) => {
-  const counts = new Map();
-  leads.forEach(({ municipio }) => counts.set(municipio, (counts.get(municipio) || 0) + 1));
-  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es'));
-};
 
 export default function CustomerLeadsPage() {
   const { logout } = useAdminAuth();
@@ -43,7 +37,6 @@ export default function CustomerLeadsPage() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const visible = municipio ? leads.filter((lead) => lead.municipio === municipio) : leads;
-  const filters = [[null, leads.length], ...countByMunicipio(leads)];
 
   return (
     <Layout>
@@ -84,26 +77,7 @@ export default function CustomerLeadsPage() {
             )}
 
             <div className="grid grid-cols-3 gap-6 items-start">
-              <div className="bg-white border border-gray-200 rounded-xl p-2">
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-3 py-2">
-                  Por municipio
-                </p>
-                {filters.map(([name, count]) => (
-                  <button
-                    key={name ?? 'all'}
-                    onClick={() => setMunicipio(name)}
-                    aria-pressed={municipio === name}
-                    className={`w-full flex justify-between gap-3 px-3 py-2 rounded-lg text-sm text-left ${
-                      municipio === name
-                        ? 'bg-primary-50 text-primary-700 font-medium'
-                        : 'text-gray-700 hover:bg-gray-50'
-                    }`}
-                  >
-                    <span>{name ?? 'Todos'}</span>
-                    <span className="font-semibold">{count}</span>
-                  </button>
-                ))}
-              </div>
+              <MunicipioFilter leads={leads} value={municipio} onChange={setMunicipio} />
 
               <div className="col-span-2 bg-white border border-gray-200 rounded-xl overflow-x-auto">
                 <table className="w-full text-sm text-left">
